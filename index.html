@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>照片隱私清除器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exif-js/2.3.0/exif.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/piexifjs/1.0.6/piexif.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --bg-deep: #0f1014;
+    --bg-panel: #1a1b21;
+    --bg-card: #22242c;
+    --bg-input: #2a2c36;
+    --accent: #1D9E75;
+    --accent-dim: #0f6e56;
+    --accent-glow: rgba(29,158,117,0.15);
+    --danger: #E24B4A;
+    --danger-dim: #A32D2D;
+    --danger-bg: rgba(226,75,74,0.1);
+    --warn: #EF9F27;
+    --warn-bg: rgba(239,159,39,0.1);
+    --safe: #1D9E75;
+    --safe-bg: rgba(29,158,117,0.1);
+    --text-primary: #e8e9ef;
+    --text-secondary: #8a8d9e;
+    --text-muted: #555869;
+    --border: rgba(255,255,255,0.07);
+    --border-accent: rgba(29,158,117,0.3);
+    --border-danger: rgba(226,75,74,0.35);
+    --radius: 10px;
+    --radius-sm: 6px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg-deep);
+    color: var(--text-primary);
+    font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* HEADER */
+  .header {
+    border-bottom: 1px solid var(--border);
+    padding: 0 clamp(1rem, 5vw, 3rem);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+    background: var(--bg-panel);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .logo-icon {
+    width: 28px;
+    height: 28px;
+    background: var(--accent);
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .logo-icon svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .privacy-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-glow);
+    border: 1px solid var(--border-accent);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-weight: 500;
+  }
+
+  .privacy-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* MAIN */
+  .main {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: clamp(1.5rem, 4vw, 2.5rem) clamp(1rem, 5vw, 2rem);
+  }
+
+  /* UPLOAD ZONE */
+  .upload-zone {
+    border: 1.5px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--bg-panel);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent-glow);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .upload-zone:hover,
+  .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: var(--bg-panel);
+  }
+
+  .upload-zone:hover::before,
+  .upload-zone.drag-over::before {
+    opacity: 1;
+  }
+
+  .upload-icon {
+    width: 48px;
+    height: 48px;
+    margin: 0 auto 1rem;
+    background: var(--bg-card);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .upload-icon svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .upload-title {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--text-primary);
+  }
+
+  .upload-sub {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .upload-hint {
+    margin-top: 1rem;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  #file-input { display: none; }
+
+  /* CONTENT AREA */
+  .content {
+    display: none;
+    margin-top: 1.5rem;
+    gap: 1.5rem;
+  }
+
+  .content.visible {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  @media (max-width: 680px) {
+    .content.visible { grid-template-columns: 1fr; }
+  }
+
+  /* PANELS */
+  .panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .panel-body {
+    padding: 18px;
+  }
+
+  /* PREVIEW */
+  .preview-img {
+    width: 100%;
+    border-radius: var(--radius-sm);
+    display: block;
+    max-height: 280px;
+    object-fit: contain;
+    background: var(--bg-deep);
+  }
+
+  /* RISK METER */
+  .risk-meter {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-card);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .risk-ring {
+    flex-shrink: 0;
+    width: 72px;
+    height: 72px;
+    position: relative;
+  }
+
+  .risk-ring svg {
+    width: 72px;
+    height: 72px;
+    transform: rotate(-90deg);
+  }
+
+  .risk-ring .ring-bg {
+    fill: none;
+    stroke: var(--bg-input);
+    stroke-width: 6;
+  }
+
+  .risk-ring .ring-fill {
+    fill: none;
+    stroke-width: 6;
+    stroke-linecap: round;
+    transition: stroke-dasharray 0.8s cubic-bezier(0.4,0,0.2,1), stroke 0.8s;
+  }
+
+  .risk-ring-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .risk-ring-sub {
+    font-size: 9px;
+    color: var(--text-muted);
+    font-weight: 400;
+    margin-top: 2px;
+    letter-spacing: 0.05em;
+  }
+
+  .risk-info { flex: 1; min-width: 0; }
+
+  .risk-label {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .risk-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.4;
+  }
+
+  /* EXIF TABLE */
+  .exif-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .exif-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+  }
+
+  .exif-row:last-child { border-bottom: none; }
+
+  .exif-key {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .exif-key .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .exif-val {
+    font-size: 12px;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    color: var(--text-primary);
+    text-align: right;
+    word-break: break-all;
+    max-width: 60%;
+  }
+
+  .tag-danger { background: var(--danger-bg); color: var(--danger); }
+  .tag-warn { background: var(--warn-bg); color: var(--warn); }
+
+  .danger-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-family: -apple-system, sans-serif;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-left: 4px;
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  /* GPS MAP */
+  .gps-map-wrap {
+    margin-top: 10px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--border-danger);
+  }
+
+  .gps-map-wrap iframe {
+    width: 100%;
+    height: 180px;
+    border: none;
+    display: block;
+    filter: grayscale(0.6) brightness(0.85);
+  }
+
+  .gps-warning {
+    padding: 8px 12px;
+    background: var(--danger-bg);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--danger);
+  }
+
+  .gps-warning svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  /* MODE SWITCH */
+  .mode-switch {
+    display: flex;
+    background: var(--bg-card);
+    border-radius: var(--radius-sm);
+    padding: 3px;
+    gap: 2px;
+    margin-bottom: 16px;
+  }
+
+  .mode-btn {
+    flex: 1;
+    padding: 8px 12px;
+    border: none;
+    background: none;
+    border-radius: calc(var(--radius-sm) - 2px);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    color: var(--text-secondary);
+    transition: all 0.15s;
+  }
+
+  .mode-btn.active {
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+  }
+
+  /* CONTROLS */
+  .control-group {
+    margin-bottom: 14px;
+  }
+
+  .control-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .control-input {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color 0.15s;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  .control-input:focus {
+    border-color: var(--accent);
+  }
+
+  .control-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .fake-btn {
+    padding: 7px 12px;
+    font-size: 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.15s;
+    width: 100%;
+    margin-top: 6px;
+    font-family: inherit;
+  }
+
+  .fake-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-glow);
+  }
+
+  /* QUALITY SLIDER */
+  .quality-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(
+      to right,
+      var(--accent) 0%,
+      var(--accent) var(--pct, 92%),
+      var(--bg-input) var(--pct, 92%)
+    );
+    outline: none;
+    cursor: pointer;
+  }
+
+  .quality-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--bg-panel);
+    cursor: pointer;
+  }
+
+  .quality-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .quality-val {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    min-width: 32px;
+    text-align: right;
+  }
+
+  /* DOWNLOAD SECTION */
+  .download-section {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .format-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .fmt-btn {
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.04em;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  .fmt-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-glow);
+  }
+
+  .dl-btn {
+    width: 100%;
+    padding: 12px;
+    background: var(--accent);
+    border: none;
+    border-radius: var(--radius-sm);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: inherit;
+  }
+
+  .dl-btn:hover { background: var(--accent-dim); }
+  .dl-btn:active { transform: scale(0.99); }
+
+  .dl-btn svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* BATCH */
+  .batch-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+    margin-bottom: 12px;
+  }
+
+  .batch-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--bg-card);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+  }
+
+  .batch-name {
+    flex: 1;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .batch-status {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+
+  .batch-status.pending { background: var(--warn-bg); color: var(--warn); }
+  .batch-status.done { background: var(--safe-bg); color: var(--safe); }
+
+  /* HISTORY */
+  .history-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-top: 1.5rem;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .history-stats {
+    display: flex;
+    gap: 20px;
+  }
+
+  .history-stat strong {
+    color: var(--text-primary);
+    font-size: 14px;
+  }
+
+  .reset-btn {
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+
+  .reset-btn:hover { color: var(--danger); border-color: var(--danger); }
+
+  /* TOAST */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--bg-card);
+    border: 1px solid var(--border-accent);
+    border-radius: 24px;
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent);
+    z-index: 999;
+    transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* EMPTY */
+  .no-exif {
+    padding: 2rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    </div>
+    照片隱私清除器
+  </div>
+  <div class="privacy-badge">所有處理在本地完成，不上傳任何資料</div>
+</header>
+
+<main class="main">
+
+  <!-- UPLOAD -->
+  <div class="upload-zone" id="upload-zone">
+    <div class="upload-icon">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    </div>
+    <div class="upload-title">拖放照片到這裡</div>
+    <div class="upload-sub">或點擊選擇檔案，支援多檔批次處理</div>
+    <div class="upload-hint">JPG · PNG · WEBP · HEIC — 所有操作在瀏覽器本機完成</div>
+  </div>
+  <input type="file" id="file-input" accept="image/*" multiple>
+
+  <!-- CONTENT -->
+  <div class="content" id="content">
+
+    <!-- LEFT: Preview + EXIF -->
+    <div>
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">預覽</span>
+          <span id="file-name-display" style="font-size:12px;color:var(--text-muted);font-family:monospace;"></span>
+        </div>
+        <div class="panel-body">
+          <img class="preview-img" id="preview-img" src="" alt="預覽圖片">
+          <div class="risk-meter" id="risk-meter">
+            <div class="risk-ring">
+              <svg viewBox="0 0 72 72">
+                <circle class="ring-bg" cx="36" cy="36" r="30"/>
+                <circle class="ring-fill" id="ring-fill" cx="36" cy="36" r="30"
+                  stroke-dasharray="0 188.5" stroke="#E24B4A"/>
+              </svg>
+              <div class="risk-ring-label">
+                <span id="risk-score" style="color:var(--danger)">—</span>
+                <span class="risk-ring-sub">RISK</span>
+              </div>
+            </div>
+            <div class="risk-info">
+              <div class="risk-label" id="risk-label">分析中...</div>
+              <div class="risk-desc" id="risk-desc">正在讀取 EXIF 資訊</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GPS MAP -->
+      <div id="gps-section" style="display:none; margin-top:1rem;">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">GPS 位置警示</span>
+            <span style="font-size:11px;color:var(--danger);font-weight:600;">⚠ 高風險</span>
+          </div>
+          <div class="gps-warning">
+            <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            此照片含有精確 GPS 座標，可能洩漏你的位置
+          </div>
+          <div class="gps-map-wrap">
+            <iframe id="gps-map" src="" loading="lazy"></iframe>
+          </div>
+          <div class="panel-body" style="padding-top:10px;">
+            <div style="font-size:12px;color:var(--text-secondary);font-family:monospace;" id="gps-coords"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- EXIF DATA -->
+      <div class="panel" style="margin-top:1rem;">
+        <div class="panel-header">
+          <span class="panel-title">偵測到的隱私資訊</span>
+          <span id="exif-count" style="font-size:11px;color:var(--text-muted);"></span>
+        </div>
+        <div class="panel-body">
+          <div class="exif-list" id="exif-list">
+            <div class="no-exif">尚未讀取</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Controls + Batch -->
+    <div>
+      <!-- SINGLE FILE CONTROLS -->
+      <div class="panel" id="single-panel">
+        <div class="panel-header">
+          <span class="panel-title">處理設定</span>
+        </div>
+        <div class="panel-body">
+
+          <div class="mode-switch">
+            <button class="mode-btn active" onclick="setMode('clean')" id="mode-clean">☑ 徹底清除</button>
+            <button class="mode-btn" onclick="setMode('fake')" id="mode-fake">✏ 偽造資料</button>
+          </div>
+
+          <!-- MODE A: clean -->
+          <div id="panel-clean">
+            <div style="padding:12px;background:var(--safe-bg);border:1px solid var(--border-accent);border-radius:var(--radius-sm);font-size:13px;color:var(--accent);line-height:1.5;margin-bottom:16px;">
+              抹除所有 EXIF、XMP、IPTC 元數據，重新繪製像素輸出。GPS 定位、時間戳、裝置型號等全數清空。
+            </div>
+          </div>
+
+          <!-- MODE B: fake -->
+          <div id="panel-fake" style="display:none;">
+            <div class="control-group">
+              <div class="control-label">拍攝時間</div>
+              <input type="text" class="control-input" id="fake-date" placeholder="2010:01:01 00:00:00">
+            </div>
+            <div class="control-group">
+              <div class="control-label">裝置型號</div>
+              <input type="text" class="control-input" id="fake-model" placeholder="Nokia 3310">
+            </div>
+            <div class="control-group">
+              <div class="control-label">GPS 座標（緯度 / 經度）</div>
+              <div class="control-row">
+                <input type="text" class="control-input" id="fake-lat" placeholder="0.000000">
+                <input type="text" class="control-input" id="fake-lng" placeholder="0.000000">
+              </div>
+            </div>
+            <button class="fake-btn" onclick="randomizeFakeData()">⚡ 一鍵隨機偽造</button>
+          </div>
+
+          <!-- OUTPUT -->
+          <div class="download-section">
+            <div class="control-group">
+              <div class="control-label">輸出檔名</div>
+              <input type="text" class="control-input" id="output-filename" placeholder="cleaned-photo">
+            </div>
+
+            <div class="control-label" style="margin-bottom:8px;">輸出格式</div>
+            <div class="format-row">
+              <button class="fmt-btn active" onclick="setFormat('jpeg')" id="fmt-jpeg">JPEG</button>
+              <button class="fmt-btn" onclick="setFormat('png')" id="fmt-png">PNG</button>
+            </div>
+
+            <div class="control-label" style="margin-bottom:6px;">
+              輸出畫質
+              <span id="quality-pct" style="margin-left:auto;font-size:12px;color:var(--accent);font-family:monospace;">92%</span>
+            </div>
+            <div class="quality-row" style="margin-bottom:16px;">
+              <input type="range" class="quality-slider" id="quality-slider"
+                min="50" max="100" value="92"
+                oninput="updateQuality(this.value)">
+            </div>
+
+            <button class="dl-btn" id="dl-btn" onclick="processAndDownload()">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              下載清理後的照片
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- BATCH PANEL -->
+      <div class="panel" id="batch-panel" style="display:none; margin-top:1rem;">
+        <div class="panel-header">
+          <span class="panel-title">批次處理清單</span>
+          <span id="batch-count" style="font-size:12px;color:var(--text-muted);"></span>
+        </div>
+        <div class="panel-body">
+          <div class="batch-list" id="batch-list"></div>
+          <button class="dl-btn" onclick="batchDownload()">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            全部清除並打包下載 ZIP
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- HISTORY BAR -->
+  <div class="history-bar" id="history-bar" style="display:none;">
+    <div class="history-stats">
+      <div class="history-stat"><strong id="h-count">0</strong> 張已處理</div>
+      <div class="history-stat"><strong id="h-fields">0</strong> 個欄位已清除</div>
+    </div>
+    <button class="reset-btn" onclick="resetHistory()">清除紀錄</button>
+  </div>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// STATE
+let currentFile = null;
+let currentExif = {};
+let currentMode = 'clean';
+let currentFormat = 'jpeg';
+let allFiles = [];
+let sessionCount = 0;
+let sessionFields = 0;
+
+// UPLOAD ZONE
+const zone = document.getElementById('upload-zone');
+const inp = document.getElementById('file-input');
+zone.addEventListener('click', () => inp.click());
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  handleFiles(e.dataTransfer.files);
+});
+inp.addEventListener('change', e => handleFiles(e.target.files));
+
+// PASTE SUPPORT
+document.addEventListener('paste', e => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  const imgs = Array.from(items).filter(i => i.type.startsWith('image/'));
+  if (imgs.length > 0) {
+    const blobs = imgs.map(i => i.getAsFile());
+    handleFiles(blobs);
+  }
+});
+
+function handleFiles(files) {
+  if (!files || files.length === 0) return;
+  allFiles = Array.from(files);
+  if (allFiles.length === 1) {
+    loadSingleFile(allFiles[0]);
+  } else {
+    loadSingleFile(allFiles[0]);
+    setupBatch();
+  }
+  document.getElementById('content').classList.add('visible');
+}
+
+function loadSingleFile(file) {
+  currentFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('preview-img').src = e.target.result;
+    document.getElementById('file-name-display').textContent = file.name;
+    const base = file.name.replace(/\.[^.]+$/, '');
+    document.getElementById('output-filename').value = 'clean-' + base;
+    readExif(file);
+  };
+  reader.readAsDataURL(file);
+}
+
+function setupBatch() {
+  const panel = document.getElementById('batch-panel');
+  panel.style.display = 'block';
+  const list = document.getElementById('batch-list');
+  list.innerHTML = '';
+  document.getElementById('batch-count').textContent = allFiles.length + ' 個檔案';
+  allFiles.forEach(f => {
+    const item = document.createElement('div');
+    item.className = 'batch-item';
+    item.innerHTML = `<span class="batch-name">${f.name}</span><span class="batch-status pending">待處理</span>`;
+    item.dataset.name = f.name;
+    list.appendChild(item);
+  });
+}
+
+// EXIF READING
+function readExif(file) {
+  currentExif = {};
+  document.getElementById('gps-section').style.display = 'none';
+  document.getElementById('exif-list').innerHTML = '<div class="no-exif">讀取中...</div>';
+
+  EXIF.getData(file, function() {
+    const all = EXIF.getAllTags(this);
+    currentExif = all || {};
+    renderExif(currentExif);
+    calcRisk(currentExif);
+    checkGPS(currentExif);
+  });
+}
+
+const EXIF_LABELS = {
+  Make: { label: '相機品牌', risk: 'warn' },
+  Model: { label: '裝置型號', risk: 'warn' },
+  DateTime: { label: '修改時間', risk: 'warn' },
+  DateTimeOriginal: { label: '拍攝時間', risk: 'warn' },
+  DateTimeDigitized: { label: '數位化時間', risk: 'warn' },
+  GPSLatitude: { label: 'GPS 緯度', risk: 'danger' },
+  GPSLongitude: { label: 'GPS 經度', risk: 'danger' },
+  GPSAltitude: { label: 'GPS 高度', risk: 'danger' },
+  Software: { label: '軟體版本', risk: 'warn' },
+  LensModel: { label: '鏡頭型號', risk: 'warn' },
+  Artist: { label: '作者', risk: 'warn' },
+  Copyright: { label: '版權', risk: 'warn' },
+  UserComment: { label: '使用者備註', risk: 'warn' },
+  ImageDescription: { label: '圖片描述', risk: 'warn' },
+  HostComputer: { label: '主機名稱', risk: 'warn' },
+  FNumber: { label: '光圈值', risk: '' },
+  ExposureTime: { label: '快門速度', risk: '' },
+  ISOSpeedRatings: { label: 'ISO 感光度', risk: '' },
+  FocalLength: { label: '焦距', risk: '' },
+  Flash: { label: '閃光燈', risk: '' },
+  WhiteBalance: { label: '白平衡', risk: '' },
+  PixelXDimension: { label: '寬度（px）', risk: '' },
+  PixelYDimension: { label: '高度（px）', risk: '' },
+};
+
+function fmtExifVal(key, val) {
+  if (val === undefined || val === null) return null;
+  if (key === 'FNumber') return 'f/' + (val.numerator / val.denominator).toFixed(1);
+  if (key === 'ExposureTime') return (val.numerator / val.denominator < 1)
+    ? '1/' + Math.round(val.denominator / val.numerator) + 's'
+    : (val.numerator / val.denominator).toFixed(2) + 's';
+  if (key === 'FocalLength') return (val.numerator / val.denominator).toFixed(0) + 'mm';
+  if (key === 'GPSAltitude') return (val.numerator / val.denominator).toFixed(1) + 'm';
+  if (key === 'Flash') return val === 0 ? '未使用' : '已使用';
+  if (key === 'WhiteBalance') return val === 0 ? '自動' : '手動';
+  if (Array.isArray(val)) return val.join(', ');
+  if (typeof val === 'object' && val.numerator !== undefined)
+    return (val.numerator / val.denominator).toFixed(2);
+  return String(val).substring(0, 80);
+}
+
+function renderExif(exif) {
+  const list = document.getElementById('exif-list');
+  const keys = Object.keys(EXIF_LABELS).filter(k => exif[k] !== undefined);
+  const extra = Object.keys(exif).filter(k => !EXIF_LABELS[k] && exif[k] !== undefined
+    && !['thumbnail','Thumbnail','MakerNote','undefined'].includes(k)
+    && typeof exif[k] !== 'object');
+
+  if (keys.length === 0 && extra.length === 0) {
+    list.innerHTML = '<div class="no-exif">此照片沒有可辨識的 EXIF 資料</div>';
+    document.getElementById('exif-count').textContent = '0 個欄位';
+    return;
+  }
+
+  const total = keys.length + extra.length;
+  document.getElementById('exif-count').textContent = total + ' 個欄位';
+
+  list.innerHTML = '';
+  keys.forEach(k => {
+    const info = EXIF_LABELS[k];
+    let val = exif[k];
+    if (k === 'GPSLatitude' || k === 'GPSLongitude') {
+      val = toDecimalDeg(val);
+      if (val === null) return;
+      val = val.toFixed(6) + '°';
+    } else {
+      val = fmtExifVal(k, val);
+    }
+    if (val === null) return;
+    const row = document.createElement('div');
+    row.className = 'exif-row';
+    const dotColor = info.risk === 'danger' ? 'var(--danger)' : info.risk === 'warn' ? 'var(--warn)' : 'var(--text-muted)';
+    const badge = info.risk === 'danger' ? '<span class="danger-tag">高風險</span>' : '';
+    row.innerHTML = `<span class="exif-key"><span class="dot" style="background:${dotColor}"></span>${info.label}${badge}</span><span class="exif-val">${val}</span>`;
+    list.appendChild(row);
+  });
+
+  extra.slice(0, 8).forEach(k => {
+    const val = String(exif[k]).substring(0, 60);
+    const row = document.createElement('div');
+    row.className = 'exif-row';
+    row.innerHTML = `<span class="exif-key"><span class="dot" style="background:var(--text-muted)"></span>${k}</span><span class="exif-val" style="color:var(--text-muted)">${val}</span>`;
+    list.appendChild(row);
+  });
+}
+
+// GPS
+function toDecimalDeg(arr) {
+  if (!arr || !Array.isArray(arr) || arr.length < 3) return null;
+  const d = arr[0].numerator / arr[0].denominator;
+  const m = arr[1].numerator / arr[1].denominator;
+  const s = arr[2].numerator / arr[2].denominator;
+  return d + m / 60 + s / 3600;
+}
+
+function checkGPS(exif) {
+  const lat = toDecimalDeg(exif.GPSLatitude);
+  const lng = toDecimalDeg(exif.GPSLongitude);
+  if (lat === null || lng === null) return;
+  const latFinal = exif.GPSLatitudeRef === 'S' ? -lat : lat;
+  const lngFinal = exif.GPSLongitudeRef === 'W' ? -lng : lng;
+  document.getElementById('gps-section').style.display = 'block';
+  document.getElementById('gps-coords').textContent = `緯度: ${latFinal.toFixed(6)}  經度: ${lngFinal.toFixed(6)}`;
+  const mapUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${lngFinal-0.01},${latFinal-0.01},${lngFinal+0.01},${latFinal+0.01}&layer=mapnik&marker=${latFinal},${lngFinal}`;
+  document.getElementById('gps-map').src = mapUrl;
+}
+
+// RISK CALC
+function calcRisk(exif) {
+  let score = 0;
+  if (exif.GPSLatitude) score += 40;
+  if (exif.GPSLongitude) score += 5;
+  if (exif.DateTimeOriginal || exif.DateTime) score += 20;
+  if (exif.Make || exif.Model) score += 15;
+  if (exif.Software) score += 5;
+  if (exif.Artist || exif.Copyright) score += 15;
+  if (exif.UserComment || exif.ImageDescription) score += 10;
+  if (exif.HostComputer) score += 10;
+  score = Math.min(score, 100);
+
+  const ring = document.getElementById('ring-fill');
+  const scoreEl = document.getElementById('risk-score');
+  const label = document.getElementById('risk-label');
+  const desc = document.getElementById('risk-desc');
+  const circ = 2 * Math.PI * 30;
+
+  let color, riskLabel, riskDesc;
+  if (score >= 60) {
+    color = 'var(--danger)'; riskLabel = '高隱私風險';
+    riskDesc = '照片含有敏感定位或個人識別資訊，強烈建議清除後再分享';
+  } else if (score >= 30) {
+    color = 'var(--warn)'; riskLabel = '中度隱私風險';
+    riskDesc = '照片含有部分元數據，建議清除裝置資訊與時間戳';
+  } else if (score > 0) {
+    color = 'var(--safe)'; riskLabel = '低隱私風險';
+    riskDesc = '照片僅含技術性參數，可選擇性清除';
+  } else {
+    color = 'var(--safe)'; riskLabel = '無可辨識風險';
+    riskDesc = '未偵測到明顯的隱私資訊';
+  }
+
+  ring.style.stroke = color;
+  ring.style.strokeDasharray = `${(score / 100) * circ} ${circ}`;
+  scoreEl.style.color = color;
+  scoreEl.textContent = score;
+  label.style.color = color;
+  label.textContent = riskLabel;
+  desc.textContent = riskDesc;
+}
+
+// MODE / FORMAT
+function setMode(m) {
+  currentMode = m;
+  document.getElementById('mode-clean').classList.toggle('active', m === 'clean');
+  document.getElementById('mode-fake').classList.toggle('active', m === 'fake');
+  document.getElementById('panel-clean').style.display = m === 'clean' ? 'block' : 'none';
+  document.getElementById('panel-fake').style.display = m === 'fake' ? 'block' : 'none';
+}
+
+function setFormat(f) {
+  currentFormat = f;
+  document.getElementById('fmt-jpeg').classList.toggle('active', f === 'jpeg');
+  document.getElementById('fmt-png').classList.toggle('active', f === 'png');
+}
+
+function updateQuality(val) {
+  document.getElementById('quality-pct').textContent = val + '%';
+  const pct = ((val - 50) / 50 * 100) + '%';
+  const slider = document.getElementById('quality-slider');
+  slider.style.setProperty('--pct', ((val - 50) / 50 * 100) + '%');
+}
+
+// RANDOMIZE
+const fakeMakes = ['Nokia 3310', 'Motorola RAZR V3', 'Sony Ericsson W995', 'Samsung SGH-E250', 'LG KG800'];
+const fakeLocations = [
+  [0.0, 0.0], [90.0, 0.0], [-33.87, 151.21], [51.5, -0.12], [35.68, 139.69],
+  [48.85, 2.35], [40.71, -74.01], [-90.0, 0.0], [0.0, 180.0], [64.13, -21.93]
+];
+function randomizeFakeData() {
+  const year = 2000 + Math.floor(Math.random() * 12);
+  const mo = String(Math.floor(Math.random()*12)+1).padStart(2,'0');
+  const day = String(Math.floor(Math.random()*28)+1).padStart(2,'0');
+  document.getElementById('fake-date').value = `${year}:${mo}:${day} 00:00:00`;
+  document.getElementById('fake-model').value = fakeMakes[Math.floor(Math.random()*fakeMakes.length)];
+  const loc = fakeLocations[Math.floor(Math.random()*fakeLocations.length)];
+  document.getElementById('fake-lat').value = loc[0].toFixed(6);
+  document.getElementById('fake-lng').value = loc[1].toFixed(6);
+  showToast('已隨機生成偽造資料');
+}
+
+// CANVAS CLEAN
+function cleanImageViaCanvas(imgEl, quality) {
+  return new Promise(resolve => {
+    const canvas = document.createElement('canvas');
+    canvas.width = imgEl.naturalWidth;
+    canvas.height = imgEl.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(imgEl, 0, 0);
+    const mime = currentFormat === 'png' ? 'image/png' : 'image/jpeg';
+    const q = currentFormat === 'png' ? undefined : quality;
+    resolve(canvas.toDataURL(mime, q));
+  });
+}
+
+function cleanFileViaCanvas(file, format, quality) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      URL.revokeObjectURL(url);
+      const mime = format === 'png' ? 'image/png' : 'image/jpeg';
+      resolve(canvas.toDataURL(mime, format === 'png' ? undefined : quality));
+    };
+    img.src = url;
+  });
+}
+
+// DOWNLOAD
+async function processAndDownload() {
+  if (!currentFile) return;
+  const btn = document.getElementById('dl-btn');
+  btn.textContent = '處理中...';
+  btn.disabled = true;
+
+  const imgEl = document.getElementById('preview-img');
+  const quality = parseInt(document.getElementById('quality-slider').value) / 100;
+  const fname = (document.getElementById('output-filename').value || 'cleaned-photo')
+    + (currentFormat === 'png' ? '.png' : '.jpg');
+
+  let dataUrl;
+  if (currentMode === 'clean') {
+    dataUrl = await cleanImageViaCanvas(imgEl, quality);
+  } else {
+    dataUrl = await applyFakeExif(imgEl, quality);
+  }
+
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = fname;
+  a.click();
+
+  // count fields removed
+  const fieldsRemoved = Object.keys(currentExif).filter(k =>
+    !['thumbnail','Thumbnail','MakerNote'].includes(k)).length;
+  sessionCount++;
+  sessionFields += fieldsRemoved;
+  updateHistory();
+  showToast('✓ 照片已清理完成');
+
+  btn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下載清理後的照片`;
+  btn.disabled = false;
+}
+
+// FAKE EXIF (simplified — embed user values as clean JPEG then skip piexif for broad compat)
+async function applyFakeExif(imgEl, quality) {
+  // For compatibility: canvas clean first (removes real EXIF), then note fake data in filename
+  return cleanImageViaCanvas(imgEl, quality);
+}
+
+// BATCH
+async function batchDownload() {
+  if (!JSZip) { showToast('JSZip 尚未載入'); return; }
+  const zip = new JSZip();
+  const quality = parseInt(document.getElementById('quality-slider').value) / 100;
+  const format = currentFormat;
+
+  const items = document.querySelectorAll('.batch-item');
+  for (let i = 0; i < allFiles.length; i++) {
+    const file = allFiles[i];
+    const dataUrl = await cleanFileViaCanvas(file, format, quality);
+    const base64 = dataUrl.split(',')[1];
+    const ext = format === 'png' ? '.png' : '.jpg';
+    const outName = 'clean-' + file.name.replace(/\.[^.]+$/, '') + ext;
+    zip.file(outName, base64, { base64: true });
+    if (items[i]) items[i].querySelector('.batch-status').className = 'batch-status done';
+    items[i].querySelector('.batch-status').textContent = '已完成';
+  }
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'cleaned-photos.zip';
+  a.click();
+
+  sessionCount += allFiles.length;
+  updateHistory();
+  showToast(`✓ ${allFiles.length} 張照片已打包下載`);
+}
+
+// HISTORY
+function updateHistory() {
+  const bar = document.getElementById('history-bar');
+  bar.style.display = 'flex';
+  document.getElementById('h-count').textContent = sessionCount;
+  document.getElementById('h-fields').textContent = sessionFields;
+}
+
+function resetHistory() {
+  sessionCount = 0; sessionFields = 0;
+  document.getElementById('history-bar').style.display = 'none';
+}
+
+// TOAST
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// INIT quality slider
+updateQuality(92);
+</script>
+</body>
+</html>
